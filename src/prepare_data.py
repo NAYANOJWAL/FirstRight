@@ -231,27 +231,32 @@ def process_trace(elem, trace_no, items_writer, events_writer, counts, sets, dup
 
 def extract_xes_data(xes_path, items_csv_path, events_csv_path, summary_csv_path, expected_counts=None):
     xes_path = Path(xes_path).resolve()
-    items_csv_path = Path(items_csv_path).resolve()
-    events_csv_path = Path(events_csv_path).resolve()
-    summary_csv_path = Path(summary_csv_path).resolve()
-
     if not xes_path.is_file():
         raise FileNotFoundError(f"Input XES file not found: {xes_path}")
 
-    output_paths = (items_csv_path, events_csv_path, summary_csv_path)
+    supplied_outputs = (items_csv_path, events_csv_path, summary_csv_path)
+    if any(Path(path).is_symlink() for path in supplied_outputs):
+        raise ValueError("Output files must not be symbolic links.")
+
+    output_paths = tuple(Path(path).resolve() for path in supplied_outputs)
+    items_csv_path, events_csv_path, summary_csv_path = output_paths
+
+    for path in output_paths:
+        if not path.parent.is_dir():
+            raise FileNotFoundError(f"Output folder does not exist: {path.parent}")
+        if path.exists() and not path.is_file():
+            raise ValueError(f"Output path is not a file: {path}")
+
     tmp_files = tuple(path.with_name(path.name + ".tmp") for path in output_paths)
     items_tmp, events_tmp, summary_tmp = tmp_files
-
     all_paths = (xes_path,) + output_paths + tmp_files
+
     if len(set(all_paths)) != len(all_paths):
         raise ValueError("Input, output, and temporary file paths must be distinct.")
 
     for tmp_path in tmp_files:
-        if tmp_path.exists():
+        if tmp_path.exists() or tmp_path.is_symlink():
             raise FileExistsError(f"Temporary file already exists: {tmp_path}")
-
-    for path in output_paths:
-        path.parent.mkdir(parents=True, exist_ok=True)
 
     counts, sets, dups = Counter(), defaultdict(set), defaultdict(Counter)
     root = None
