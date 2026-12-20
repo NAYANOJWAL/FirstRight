@@ -5,295 +5,148 @@ BEGIN;
 SET TIME ZONE 'UTC';
 
 CREATE TABLE public.item_metrics AS
-WITH event_signals AS (
+WITH scoped_events AS (
     SELECT
         e.case_id,
-        BOOL_OR(
-            e.activity IN (
-                'Change Price',
-                'Change Quantity',
-                'Cancel Goods Receipt',
-                'Cancel Invoice Receipt',
-                'Remove Payment Block'
-            )
-            AND e.event_time IN (h.created_at, h.first_clear)
-        ) AS first_clear_boundary_tie,
-        COUNT(*) FILTER (
-            WHERE e.event_time > h.created_at
-                AND e.event_time < h.first_clear
-                AND e.activity = 'Change Price'
-        ) AS alt_change_price_n,
-        COUNT(*) FILTER (
-            WHERE e.event_time > h.created_at
-                AND e.event_time < h.first_clear
-                AND e.activity = 'Change Quantity'
-        ) AS alt_change_quantity_n,
-        COUNT(*) FILTER (
-            WHERE e.event_time > h.created_at
-                AND e.event_time < h.first_clear
-                AND e.activity = 'Cancel Goods Receipt'
-        ) AS alt_cancel_goods_receipt_n,
-        COUNT(*) FILTER (
-            WHERE e.event_time > h.created_at
-                AND e.event_time < h.first_clear
-                AND e.activity = 'Cancel Invoice Receipt'
-        ) AS alt_cancel_invoice_receipt_n,
-        COUNT(*) FILTER (
-            WHERE e.event_time > h.created_at
-                AND e.event_time < h.first_clear
-                AND e.activity = 'Remove Payment Block'
-        ) AS alt_block_removal_n,
-        COUNT(*) FILTER (
-            WHERE h.window_eligible
-                AND e.event_time > h.created_at
-                AND e.event_time < h.last_clear
-                AND e.activity IN (
-                    'Change Price',
-                    'Change Quantity',
-                    'Cancel Goods Receipt',
-                    'Cancel Invoice Receipt'
-                )
-                AND h.first_invoice IS NOT NULL
-                AND e.event_time < h.first_invoice
-        ) AS corr_before_invoice_n,
-        COUNT(*) FILTER (
-            WHERE h.window_eligible
-                AND e.event_time > h.created_at
-                AND e.event_time < h.last_clear
-                AND e.activity IN (
-                    'Change Price',
-                    'Change Quantity',
-                    'Cancel Goods Receipt',
-                    'Cancel Invoice Receipt'
-                )
-                AND h.first_invoice IS NOT NULL
-                AND e.event_time = h.first_invoice
-        ) AS corr_at_invoice_n,
-        COUNT(*) FILTER (
-            WHERE h.window_eligible
-                AND e.event_time > h.created_at
-                AND e.event_time < h.last_clear
-                AND e.activity IN (
-                    'Change Price',
-                    'Change Quantity',
-                    'Cancel Goods Receipt',
-                    'Cancel Invoice Receipt'
-                )
-                AND h.first_invoice IS NOT NULL
-                AND e.event_time > h.first_invoice
-        ) AS corr_after_invoice_n,
-        COUNT(*) FILTER (
-            WHERE h.window_eligible
-                AND e.event_time > h.created_at
-                AND e.event_time < h.last_clear
-                AND e.activity IN (
-                    'Change Price',
-                    'Change Quantity',
-                    'Cancel Goods Receipt',
-                    'Cancel Invoice Receipt'
-                )
-                AND h.first_invoice IS NULL
-        ) AS corr_missing_invoice_n
+        e.activity,
+        e.event_time,
+        h.first_invoice,
+        e.activity IN (
+            'Change Price', 'Change Quantity',
+            'Cancel Goods Receipt', 'Cancel Invoice Receipt'
+        ) AS is_correction,
+        e.event_time > h.created_at
+            AND e.event_time < h.first_clear AS in_first_window,
+        h.window_eligible AND e.event_time > h.created_at
+            AND e.event_time < h.last_clear AS in_main_window,
+        e.event_time IN (h.created_at, h.first_clear) AS at_first_boundary
     FROM public.events e
     JOIN public.item_history h USING (case_id)
     WHERE h.strict_eligible
-    GROUP BY e.case_id
 ),
-prepared AS (
+event_counts AS (
     SELECT
-        h.case_id,
-        h.document_id,
-        h.item_id,
-        h.workflow,
-        h.item_type,
-        h.vendor_id,
-        h.spend_area,
-        h.company,
-        h.source,
-        h.event_count,
-        h.creation_count,
-        h.receipt_count,
-        h.invoice_count,
-        h.clearing_count,
-        h.created_at,
-        h.first_gr,
-        h.first_invoice,
-        h.first_clear,
-        h.last_clear,
-        h.creation_raw_time,
-        h.created_month,
-        h.missing_activity_count,
-        h.missing_timestamp_count,
-        h.has_timestamp_tie,
-        h.boundary_tie,
-        h.path_status,
-        h.process_path,
-        h.exclusion_reason,
-        h.strict_eligible,
-        h.window_eligible,
-        f.allowed_repeat_n,
-        f.outside_event_n,
-        f.strict_pass,
-        f.ftr_reason,
-        r.inside_window_event_n,
-        r.outside_window_event_n,
-        r.change_price_n,
-        r.change_quantity_n,
-        r.cancel_goods_receipt_n,
-        r.cancel_invoice_receipt_n,
-        r.outside_window_correction_n,
-        r.block_removal_n,
-        r.outside_window_block_n,
-        r.window_receipt_n,
-        r.window_invoice_n,
-        r.correction_n,
-        r.type_n,
-        r.has_repeat,
-        r.block_removed,
-        r.correction_free,
-        r.correction_group,
-        r.full_history_repeated_receipt,
-        r.full_history_repeated_invoice,
-        r.full_history_block_removal,
-        r.other_strict_failure_signal,
-        r.invoice_before_gr,
-        r.clear_before_gr,
-        r.clear_before_invoice,
-        CASE
-            WHEN h.strict_eligible
-                THEN EXTRACT(EPOCH FROM (h.last_clear - h.created_at)) / 86400.0
-        END AS elapsed_days,
-        CASE
-            WHEN h.window_eligible
-                THEN EXTRACT(EPOCH FROM (h.last_clear - h.created_at)) / 86400.0
-        END AS window_days,
-        CASE
-            WHEN h.workflow IN ('A', 'B', 'D')
-                AND h.creation_count = 1
-                AND h.created_at IS NOT NULL
-                AND h.first_gr IS NOT NULL
-                AND h.missing_timestamp_count = 0
-                AND h.first_gr >= h.created_at
-                THEN EXTRACT(EPOCH FROM (h.first_gr - h.created_at)) / 86400.0
-        END AS receipt_days,
-        CASE
-            WHEN h.workflow IN ('A', 'B', 'C')
-                AND h.first_invoice IS NOT NULL
-                AND h.first_clear IS NOT NULL
-                AND h.missing_timestamp_count = 0
-                AND h.first_clear >= h.first_invoice
-                THEN EXTRACT(EPOCH FROM (h.first_clear - h.first_invoice)) / 86400.0
-        END AS invoice_days,
-        CASE
-            WHEN h.strict_eligible THEN es.first_clear_boundary_tie
-        END AS first_clear_boundary_tie,
-        (
-            h.strict_eligible
-            AND h.first_clear > h.created_at
-            AND NOT COALESCE(es.first_clear_boundary_tie, TRUE)
-        ) AS first_clear_window_eligible,
-        es.alt_change_price_n,
-        es.alt_change_quantity_n,
-        es.alt_cancel_goods_receipt_n,
-        es.alt_cancel_invoice_receipt_n,
-        es.alt_block_removal_n,
-        CASE WHEN h.window_eligible THEN es.corr_before_invoice_n END
-            AS correction_before_invoice_n,
-        CASE WHEN h.window_eligible THEN es.corr_at_invoice_n END
-            AS correction_at_invoice_n,
-        CASE WHEN h.window_eligible THEN es.corr_after_invoice_n END
-            AS correction_after_invoice_n,
-        CASE WHEN h.window_eligible THEN es.corr_missing_invoice_n END
-            AS correction_missing_invoice_n
-    FROM public.item_history h
-    LEFT JOIN public.item_ftr f USING (case_id)
-    LEFT JOIN public.item_rework r USING (case_id)
-    LEFT JOIN event_signals es USING (case_id)
+        case_id,
+        BOOL_OR(
+            (is_correction OR activity = 'Remove Payment Block')
+            AND at_first_boundary
+        ) AS first_clear_boundary_tie,
+        COUNT(*) FILTER (WHERE in_first_window AND activity = 'Change Price')
+            AS alt_change_price_n,
+        COUNT(*) FILTER (WHERE in_first_window AND activity = 'Change Quantity')
+            AS alt_change_quantity_n,
+        COUNT(*) FILTER (WHERE in_first_window AND activity = 'Cancel Goods Receipt')
+            AS alt_cancel_goods_receipt_n,
+        COUNT(*) FILTER (WHERE in_first_window AND activity = 'Cancel Invoice Receipt')
+            AS alt_cancel_invoice_receipt_n,
+        COUNT(*) FILTER (WHERE in_first_window AND activity = 'Remove Payment Block')
+            AS alt_block_removal_n,
+        COUNT(*) FILTER (
+            WHERE in_main_window AND is_correction AND event_time < first_invoice
+        ) AS corr_before_invoice_n,
+        COUNT(*) FILTER (
+            WHERE in_main_window AND is_correction AND event_time = first_invoice
+        ) AS corr_at_invoice_n,
+        COUNT(*) FILTER (
+            WHERE in_main_window AND is_correction AND event_time > first_invoice
+        ) AS corr_after_invoice_n,
+        COUNT(*) FILTER (
+            WHERE in_main_window AND is_correction AND first_invoice IS NULL
+        ) AS corr_missing_invoice_n
+    FROM scoped_events
+    GROUP BY case_id
+),
+event_signals AS (
+    SELECT
+        ec.*,
+        h.first_clear > h.created_at
+            AND NOT COALESCE(ec.first_clear_boundary_tie, TRUE)
+            AS first_clear_window_eligible
+    FROM event_counts ec
+    JOIN public.item_history h USING (case_id)
 )
 SELECT
-    case_id,
-    document_id,
-    item_id,
-    workflow,
-    item_type,
-    vendor_id,
-    spend_area,
-    company,
-    source,
-    event_count,
-    creation_count,
-    receipt_count,
-    invoice_count,
-    clearing_count,
-    created_at,
-    first_gr,
-    first_invoice,
-    first_clear,
-    last_clear,
-    creation_raw_time,
-    created_month,
-    missing_activity_count,
-    missing_timestamp_count,
-    has_timestamp_tie,
-    boundary_tie,
-    path_status,
-    process_path,
-    exclusion_reason,
-    strict_eligible,
-    window_eligible,
-    allowed_repeat_n,
-    outside_event_n,
-    strict_pass,
-    ftr_reason,
-    inside_window_event_n,
-    outside_window_event_n,
-    change_price_n,
-    change_quantity_n,
-    cancel_goods_receipt_n,
-    cancel_invoice_receipt_n,
-    outside_window_correction_n,
-    block_removal_n,
-    outside_window_block_n,
-    window_receipt_n,
-    window_invoice_n,
-    correction_n,
-    type_n,
-    has_repeat,
-    block_removed,
-    correction_free,
-    correction_group,
-    full_history_repeated_receipt,
-    full_history_repeated_invoice,
-    full_history_block_removal,
-    other_strict_failure_signal,
-    invoice_before_gr,
-    clear_before_gr,
-    clear_before_invoice,
-    elapsed_days,
-    window_days,
-    receipt_days,
-    invoice_days,
-    first_clear_boundary_tie,
-    first_clear_window_eligible,
+    h.*,
+    f.allowed_repeat_n,
+    f.outside_event_n,
+    f.strict_pass,
+    f.ftr_reason,
+    r.inside_window_event_n,
+    r.outside_window_event_n,
+    r.change_price_n,
+    r.change_quantity_n,
+    r.cancel_goods_receipt_n,
+    r.cancel_invoice_receipt_n,
+    r.outside_window_correction_n,
+    r.block_removal_n,
+    r.outside_window_block_n,
+    r.window_receipt_n,
+    r.window_invoice_n,
+    r.correction_n,
+    r.type_n,
+    r.has_repeat,
+    r.block_removed,
+    r.correction_free,
+    r.correction_group,
+    r.full_history_repeated_receipt,
+    r.full_history_repeated_invoice,
+    r.full_history_block_removal,
+    r.other_strict_failure_signal,
+    r.invoice_before_gr,
+    r.clear_before_gr,
+    r.clear_before_invoice,
     CASE
-        WHEN first_clear_window_eligible
-            THEN EXTRACT(EPOCH FROM (first_clear - created_at)) / 86400.0
+        WHEN h.strict_eligible
+            THEN EXTRACT(EPOCH FROM (h.last_clear - h.created_at)) / 86400.0
+    END AS elapsed_days,
+    CASE
+        WHEN h.window_eligible
+            THEN EXTRACT(EPOCH FROM (h.last_clear - h.created_at)) / 86400.0
+    END AS window_days,
+    CASE
+        WHEN h.workflow IN ('A', 'B', 'D')
+            AND h.creation_count = 1
+            AND h.created_at IS NOT NULL
+            AND h.first_gr IS NOT NULL
+            AND h.missing_timestamp_count = 0
+            AND h.first_gr >= h.created_at
+            THEN EXTRACT(EPOCH FROM (h.first_gr - h.created_at)) / 86400.0
+    END AS receipt_days,
+    CASE
+        WHEN h.workflow IN ('A', 'B', 'C')
+            AND h.first_invoice IS NOT NULL
+            AND h.first_clear IS NOT NULL
+            AND h.missing_timestamp_count = 0
+            AND h.first_clear >= h.first_invoice
+            THEN EXTRACT(EPOCH FROM (h.first_clear - h.first_invoice)) / 86400.0
+    END AS invoice_days,
+    es.first_clear_boundary_tie,
+    COALESCE(es.first_clear_window_eligible, FALSE) AS first_clear_window_eligible,
+    CASE WHEN es.first_clear_window_eligible
+        THEN EXTRACT(EPOCH FROM (h.first_clear - h.created_at)) / 86400.0
     END AS first_clear_window_days,
-    CASE WHEN first_clear_window_eligible THEN alt_change_price_n END
+    CASE WHEN es.first_clear_window_eligible THEN es.alt_change_price_n END
         AS first_clear_change_price_n,
-    CASE WHEN first_clear_window_eligible THEN alt_change_quantity_n END
+    CASE WHEN es.first_clear_window_eligible THEN es.alt_change_quantity_n END
         AS first_clear_change_quantity_n,
-    CASE WHEN first_clear_window_eligible THEN alt_cancel_goods_receipt_n END
+    CASE WHEN es.first_clear_window_eligible THEN es.alt_cancel_goods_receipt_n END
         AS first_clear_cancel_goods_receipt_n,
-    CASE WHEN first_clear_window_eligible THEN alt_cancel_invoice_receipt_n END
+    CASE WHEN es.first_clear_window_eligible THEN es.alt_cancel_invoice_receipt_n END
         AS first_clear_cancel_invoice_receipt_n,
-    CASE WHEN first_clear_window_eligible THEN alt_block_removal_n END
+    CASE WHEN es.first_clear_window_eligible THEN es.alt_block_removal_n END
         AS first_clear_block_removal_n,
-    correction_before_invoice_n,
-    correction_at_invoice_n,
-    correction_after_invoice_n,
-    correction_missing_invoice_n
-FROM prepared;
+    CASE WHEN h.window_eligible THEN es.corr_before_invoice_n END
+        AS correction_before_invoice_n,
+    CASE WHEN h.window_eligible THEN es.corr_at_invoice_n END
+        AS correction_at_invoice_n,
+    CASE WHEN h.window_eligible THEN es.corr_after_invoice_n END
+        AS correction_after_invoice_n,
+    CASE WHEN h.window_eligible THEN es.corr_missing_invoice_n END
+        AS correction_missing_invoice_n
+FROM public.item_history h
+LEFT JOIN public.item_ftr f USING (case_id)
+LEFT JOIN public.item_rework r USING (case_id)
+LEFT JOIN event_signals es USING (case_id);
 
 ALTER TABLE public.item_metrics
     ADD PRIMARY KEY (case_id),
@@ -430,7 +283,7 @@ SELECT
     w.workflow,
     w.workflow IN ('A', 'B', 'D') AS receipt_applicable,
     COUNT(m.receipt_days) AS receipt_valid_n,
-    COUNT(*) FILTER (WHERE w.workflow IN ('A', 'B', 'D') AND m.receipt_days IS NULL)
+    COUNT(m.case_id) FILTER (WHERE w.workflow IN ('A', 'B', 'D') AND m.receipt_days IS NULL)
         AS receipt_excluded_n,
     ROUND(
         (PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY m.receipt_days))::numeric,
@@ -442,7 +295,7 @@ SELECT
     ) AS receipt_p90_days,
     w.workflow IN ('A', 'B', 'C') AS invoice_applicable,
     COUNT(m.invoice_days) AS invoice_valid_n,
-    COUNT(*) FILTER (WHERE w.workflow IN ('A', 'B', 'C') AND m.invoice_days IS NULL)
+    COUNT(m.case_id) FILTER (WHERE w.workflow IN ('A', 'B', 'C') AND m.invoice_days IS NULL)
         AS invoice_excluded_n,
     ROUND(
         (PERCENTILE_CONT(0.5) WITHIN GROUP (ORDER BY m.invoice_days))::numeric,
