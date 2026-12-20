@@ -12,20 +12,6 @@ pgpass.conf
 
 .vscode/
 .idea/
-.agent/
-.agents/
-.antigravity/
-.gemini/
-AGENTS.md
-
-/internal/
-/raw/
-/prepared/
-/exports/
-/checks/
-/notes/
-/data/raw/
-/data/prepared/
 
 *.xes
 *.xes.gz
@@ -35,5 +21,3 @@ AGENTS.md
 *.tmp
 *.bak
 ~$*
-*guidebook*.pdf
-*learning*notes*.pdf

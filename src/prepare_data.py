@@ -1,3 +1,4 @@
+import argparse
 import csv
 import sys
 import time
@@ -7,33 +8,58 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 ITEM_ATTR_MAP = (
-    ("case_id", "concept:name"), ("purchasing_document", "Purchasing Document"),
-    ("item", "Item"), ("item_category", "Item Category"),
-    ("item_type", "Item Type"), ("goods_receipt", "Goods Receipt"),
-    ("gr_based_inv_verif", "GR-Based Inv. Verif."), ("vendor", "Vendor"),
-    ("company", "Company"), ("source", "Source"),
+    ("case_id", "concept:name"),
+    ("purchasing_document", "Purchasing Document"),
+    ("item", "Item"),
+    ("item_category", "Item Category"),
+    ("item_type", "Item Type"),
+    ("goods_receipt", "Goods Receipt"),
+    ("gr_based_inv_verif", "GR-Based Inv. Verif."),
+    ("vendor", "Vendor"),
+    ("company", "Company"),
+    ("source", "Source"),
     ("spend_area_text", "Spend area text"),
 )
 ITEM_COLUMNS = ("trace_no",) + tuple(col for col, _ in ITEM_ATTR_MAP)
-EVENT_COLUMNS = ("trace_no", "case_id", "event_position", "activity", "raw_time", "event_time", "time_issue")
+EVENT_COLUMNS = (
+    "trace_no",
+    "case_id",
+    "event_position",
+    "activity",
+    "raw_time",
+    "event_time",
+    "time_issue",
+)
 SUMMARY_COLUMNS = ("metric", "expected", "observed", "status")
 RETAINED_TRACE_KEYS = {source_key for _, source_key in ITEM_ATTR_MAP}
 RETAINED_EVENT_KEYS = {"concept:name", "time:timestamp"}
+
 DEFAULT_EXPECTED_COUNTS = {
-    "purchase_documents": 76349, "purchase_items": 251734,
-    "events": 1595923, "distinct_activities": 42,
+    "purchase_documents": 76349,
+    "purchase_items": 251734,
+    "events": 1595923,
+    "distinct_activities": 42,
 }
 TIME_ISSUE_METRICS = {
-    "": "valid_timestamps", "missing_timestamp": "missing_timestamps",
-    "invalid_timestamp": "invalid_timestamps", "missing_offset": "timestamps_without_offsets",
+    "": "valid_timestamps",
+    "missing_timestamp": "missing_timestamps",
+    "invalid_timestamp": "invalid_timestamps",
+    "missing_offset": "timestamps_without_offsets",
 }
 ZERO_CHECKS = (
-    "missing_case_ids", "duplicate_case_ids", "missing_purchasing_document_ids",
-    "missing_item_ids", "duplicate_document_item_pairs",
+    "missing_case_ids",
+    "duplicate_case_ids",
+    "missing_purchasing_document_ids",
+    "missing_item_ids",
+    "duplicate_document_item_pairs",
 )
 INFO_METRICS = (
-    "items_without_events", "missing_activity_names", "valid_timestamps",
-    "missing_timestamps", "invalid_timestamps", "timestamps_without_offsets",
+    "items_without_events",
+    "missing_activity_names",
+    "valid_timestamps",
+    "missing_timestamps",
+    "invalid_timestamps",
+    "timestamps_without_offsets",
 )
 
 
@@ -82,7 +108,14 @@ def build_summary_rows(counts, sets, dups, expected_counts):
     rows = []
 
     def add(metric, expected, observed, status):
-        rows.append({"metric": metric, "expected": "" if expected is None else str(expected), "observed": str(observed), "status": status})
+        rows.append(
+            {
+                "metric": metric,
+                "expected": "" if expected is None else str(expected),
+                "observed": str(observed),
+                "status": status,
+            }
+        )
 
     for metric, observed in (
         ("purchase_documents", len(sets["purchase_documents"])),
@@ -91,7 +124,8 @@ def build_summary_rows(counts, sets, dups, expected_counts):
         ("distinct_activities", len(sets["distinct_activities"])),
     ):
         expected = expected_counts.get(metric) if expected_counts else None
-        add(metric, expected, observed, "info" if expected is None else ("pass" if observed == expected else "fail"))
+        status = "info" if expected is None else ("pass" if observed == expected else "fail")
+        add(metric, expected, observed, status)
 
     for metric in ZERO_CHECKS:
         add(metric, 0, counts[metric], "pass" if counts[metric] == 0 else "fail")
@@ -113,7 +147,10 @@ def build_summary_rows(counts, sets, dups, expected_counts):
             for key, count in sorted(dups[f"{level}_{kind}"].items()):
                 add(f"duplicate_{level}_key_{kind}:{key}", None, count, "info")
 
-    absent = [("trace", sorted(RETAINED_TRACE_KEYS - sets["seen_trace_keys"])), ("event", sorted(RETAINED_EVENT_KEYS - sets["seen_event_keys"]))]
+    absent = [
+        ("trace", sorted(RETAINED_TRACE_KEYS - sets["seen_trace_keys"])),
+        ("event", sorted(RETAINED_EVENT_KEYS - sets["seen_event_keys"])),
+    ]
     absent_total = sum(len(keys) for _, keys in absent)
     add("schema_absent_expected_attributes", 0, absent_total, "pass" if absent_total == 0 else "fail")
     for level, keys in absent:
@@ -134,7 +171,10 @@ def process_trace(elem, trace_no, items_writer, events_writer, counts, sets, dup
         if is_missing(val):
             counts[f"missing_item_field_{col_name}"] += 1
 
-    case_id, doc_id, item_id = item_row["case_id"], item_row["purchasing_document"], item_row["item"]
+    case_id = item_row["case_id"]
+    doc_id = item_row["purchasing_document"]
+    item_id = item_row["item"]
+
     if is_missing(case_id):
         counts["missing_case_ids"] += 1
     elif case_id in sets["seen_case_ids"]:
@@ -173,28 +213,54 @@ def process_trace(elem, trace_no, items_writer, events_writer, counts, sets, dup
         raw_time = event_attrs.get("time:timestamp", "")
         event_time, time_issue = parse_event_timestamp(raw_time)
         counts[TIME_ISSUE_METRICS[time_issue]] += 1
-        events_writer.writerow({
-            "trace_no": trace_no, "case_id": case_id, "event_position": event_position,
-            "activity": activity, "raw_time": raw_time, "event_time": event_time, "time_issue": time_issue,
-        })
+        events_writer.writerow(
+            {
+                "trace_no": trace_no,
+                "case_id": case_id,
+                "event_position": event_position,
+                "activity": activity,
+                "raw_time": raw_time,
+                "event_time": event_time,
+                "time_issue": time_issue,
+            }
+        )
 
     if event_position == 0:
         counts["items_without_events"] += 1
 
 
 def extract_xes_data(xes_path, items_csv_path, events_csv_path, summary_csv_path, expected_counts=None):
-    xes_path, items_csv_path, events_csv_path, summary_csv_path = map(
-        Path, (xes_path, items_csv_path, events_csv_path, summary_csv_path)
-    )
-    for path in (items_csv_path, events_csv_path, summary_csv_path):
-        path.parent.mkdir(parents=True, exist_ok=True)
-    tmp_files = tuple(p.with_name(p.name + ".tmp") for p in (items_csv_path, events_csv_path, summary_csv_path))
+    xes_path = Path(xes_path).resolve()
+    items_csv_path = Path(items_csv_path).resolve()
+    events_csv_path = Path(events_csv_path).resolve()
+    summary_csv_path = Path(summary_csv_path).resolve()
+
+    if not xes_path.is_file():
+        raise FileNotFoundError(f"Input XES file not found: {xes_path}")
+
+    output_paths = (items_csv_path, events_csv_path, summary_csv_path)
+    tmp_files = tuple(path.with_name(path.name + ".tmp") for path in output_paths)
     items_tmp, events_tmp, summary_tmp = tmp_files
+
+    all_paths = (xes_path,) + output_paths + tmp_files
+    if len(set(all_paths)) != len(all_paths):
+        raise ValueError("Input, output, and temporary file paths must be distinct.")
+
+    for tmp_path in tmp_files:
+        if tmp_path.exists():
+            raise FileExistsError(f"Temporary file already exists: {tmp_path}")
+
+    for path in output_paths:
+        path.parent.mkdir(parents=True, exist_ok=True)
+
     counts, sets, dups = Counter(), defaultdict(set), defaultdict(Counter)
     root = None
 
     try:
-        with open(items_tmp, "w", encoding="utf-8", newline="") as items_fh, open(events_tmp, "w", encoding="utf-8", newline="") as events_fh:
+        with (
+            open(items_tmp, "w", encoding="utf-8", newline="") as items_fh,
+            open(events_tmp, "w", encoding="utf-8", newline="") as events_fh,
+        ):
             items_writer = csv.DictWriter(items_fh, fieldnames=ITEM_COLUMNS)
             events_writer = csv.DictWriter(events_fh, fieldnames=EVENT_COLUMNS)
             items_writer.writeheader()
@@ -238,20 +304,44 @@ def extract_xes_data(xes_path, items_csv_path, events_csv_path, summary_csv_path
 
 
 def main():
-    repo_root = Path(__file__).resolve().parents[1]
-    xes_path = repo_root / "internal" / "raw" / "purchases.xes"
-    items_csv_path = repo_root / "internal" / "prepared" / "purchase_items.csv"
-    events_csv_path = repo_root / "internal" / "prepared" / "purchase_events.csv"
-    summary_csv_path = repo_root / "internal" / "checks" / "data_quality_summary.csv"
+    parser = argparse.ArgumentParser(description="Extract purchase items and events from an XES log.")
+    parser.add_argument("xes_path", type=Path)
+    parser.add_argument("items_csv_path", type=Path)
+    parser.add_argument("events_csv_path", type=Path)
+    parser.add_argument("summary_csv_path", type=Path)
+    args = parser.parse_args()
 
-    print(f"Input XES: {xes_path}\nOutput items CSV: {items_csv_path}\nOutput events CSV: {events_csv_path}\nOutput quality summary CSV: {summary_csv_path}")
+    print(f"Input XES: {args.xes_path}")
+    print(f"Output items CSV: {args.items_csv_path}")
+    print(f"Output events CSV: {args.events_csv_path}")
+    print(f"Output quality summary CSV: {args.summary_csv_path}")
+
     start_time = time.perf_counter()
-    approved, state, summary_rows = extract_xes_data(xes_path, items_csv_path, events_csv_path, summary_csv_path, DEFAULT_EXPECTED_COUNTS)
-    print(f"Purchase documents: {len(state['sets']['purchase_documents'])}\nPurchase items: {state['counts']['purchase_items']}\nEvents: {state['counts']['events']}\nDistinct activities: {len(state['sets']['distinct_activities'])}\nExecution time (seconds): {time.perf_counter() - start_time:.2f}")
+    try:
+        approved, state, summary_rows = extract_xes_data(
+            args.xes_path,
+            args.items_csv_path,
+            args.events_csv_path,
+            args.summary_csv_path,
+            DEFAULT_EXPECTED_COUNTS,
+        )
+    except (OSError, ValueError, ET.ParseError) as exc:
+        print(f"FAILED: {exc}", file=sys.stderr)
+        sys.exit(1)
+
+    elapsed = time.perf_counter() - start_time
+    print(f"Purchase documents: {len(state['sets']['purchase_documents'])}")
+    print(f"Purchase items: {state['counts']['purchase_items']}")
+    print(f"Events: {state['counts']['events']}")
+    print(f"Distinct activities: {len(state['sets']['distinct_activities'])}")
+    print(f"Execution time (seconds): {elapsed:.2f}")
 
     for row in summary_rows:
         if row["status"] != "pass" or row["metric"] in DEFAULT_EXPECTED_COUNTS:
-            print(f"  - {row['metric']}: observed={row['observed']} expected={row['expected']} status={row['status']}")
+            print(
+                f"  - {row['metric']}: observed={row['observed']} "
+                f"expected={row['expected']} status={row['status']}"
+            )
 
     if not approved:
         print("FAILED: One or more mandatory validations failed.")

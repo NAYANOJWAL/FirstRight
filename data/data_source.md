@@ -19,7 +19,7 @@ These figures are reported by the challenge organisers in the [BPI Challenge 201
 
 Download the dataset from the official [4TU.ResearchData DOI](https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1).
 
-Place the uncompressed original XES event log at `internal/raw/purchases.xes`. The raw dataset is not included in this repository.
+Download and extract the XES event log. The raw dataset is not included in this repository.
 
 ## Attribution
 
