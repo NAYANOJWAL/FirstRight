@@ -26,16 +26,16 @@ Workflow B permits early invoices pending delivery, so invoices before goods rec
 
 ## Item eligibility
 
-All 251,734 items stay in coverage summaries (`sql/process_analysis.sql`). Analysis uses four nested populations:
+All 251,734 items stay in coverage summaries (`sql/process_analysis.sql`). Strict-eligible items (`183,627`) are a subset of all items, whereas the main (`183,443`) and first-clearing (`183,023`) windows are separate subsets of strict-eligible items:
 
 - All items (251,734): A 15,182; B 221,010; C 1,044; D 14,498; unresolved 0.
 - Strict eligible (183,627): Items passing eight ordered rules (A 9,676; B 173,698; C 253).
-- Main-window eligible (183,443): Positive window and no creation/last-clearing tie (A 9,674; B 173,516; C 253).
-- First-clearing eligible (183,023): Positive duration and no tie to `first_clear` (A 9,642; B 173,128; C 253).
+- Main-window eligible (183,443): Positive duration and no creation or last-clearing tie (A 9,674; B 173,516; C 253).
+- First-clearing eligible (183,023): Positive duration and no creation or `first_clear` tie (A 9,642; B 173,128; C 253); 183,005 items qualify under both windows, and 18 become newly eligible only under the first-clearing definition.
 
 Strict exclusions assign the first failing rule: `unresolved_workflow` (0), `consignment` (14,498), `missing_or_ambiguous_creation` (0), `creation_outside_2018` by local year (379), `no_recorded_clearing` (53,230), `missing_activity_name` (0), `incomplete_timestamps` (0), and `clearing_before_creation` (0).
 
-We exclude 184 strict items from `(created_at, last_clear)` due to zero duration or a `boundary_tie` (a correction or block removal at creation or clearing). Those items remain in strict FTR.
+Although the main-window rule checks for zero-length windows as well as boundary ties, all 184 observed exclusions from the strict population were positive-length items with a `boundary_tie` (zero observed zero-length exclusions). Those items stay in strict FTR.
 
 ## Quality and rework
 
@@ -47,7 +47,7 @@ The four-event correction-free rate (`sql/rework_analysis.sql`) counts `Change P
 
 ## Processing time and transitions
 
-`sql/performance_analysis.sql` measures `window_days` (window eligible), `receipt_days` (A, B, D), and `invoice_days` (A, B, C) when valid and non-negative, timing corrections against `first_invoice`. Adjacent pairs (`item_pair_gaps`) cover `[created_at, last_clear]`; tie-touching transitions move to `excluded_seconds` so total seconds balance. `src/generate_results.py` calculates per-item pair medians first, then median and P90 across items.
+`sql/performance_analysis.sql` measures `window_days` (window eligible), `receipt_days` (A, B, D), and `invoice_days` (A, B, C) when valid and non-negative, timing corrections against `first_invoice`. Adjacent pairs (`item_pair_gaps`) cover `[created_at, last_clear]`; tie-touching transitions move to `excluded_seconds` so total seconds balance. `sql/performance_analysis.sql` calculates per-item-per-pair medians, and `src/generate_results.py` calculates across-item median and P90 summaries.
 
 ## Statistical and control analysis
 

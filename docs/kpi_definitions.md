@@ -32,16 +32,16 @@ Calculations use full floating-point precision; Python summary CSVs round floats
 
 | Metric | Calculation | Notes |
 |---|---|---|
-| Window days | `(last_clear - created_at) / 86,400` | Main window (`elapsed_days` covers strict items) |
-| Receipt days | `(first_gr - created_at) / 86,400` | Creation to `first_gr` in A, B, D |
-| Invoice days | `(first_clear - first_invoice) / 86,400` | `first_invoice` to `first_clear` in A, B, C; overlaps `receipt_days` |
+| Window days | Elapsed seconds (`last_clear - created_at`) / 86,400 | Main window (`elapsed_days` covers strict items) |
+| Receipt days | Elapsed seconds (`first_gr - created_at`) / 86,400 | Creation to `first_gr` in A, B, D |
+| Invoice days | Elapsed seconds (`first_clear - first_invoice`) / 86,400 | `first_invoice` to `first_clear` in A, B, C; overlaps `receipt_days` |
 | Median, Q1, Q3, IQR | 50th, 25th, 75th percentiles, `Q3 - Q1` | Typical value and spread |
 | P90 | 90th percentile of valid durations | Ties at P90 can shift tail counts |
 | `share_of_workflow` | `item_n / workflow_item_n` | Share of all workflow items |
 | `share_of_complete` | `item_n / complete_item_n` | Untied paths only; blank if tied/incomplete |
 | Contributing items | Items with `usable_count > 0` | Window items observing `Source -> Target` |
 | Waiting share | Pair `usable_seconds` / Workflow `usable_seconds` | Denominator spans all workflow pairs |
-| Usable vs. excluded time | Untied vs. tie-touching seconds | `usable_seconds + excluded_seconds = window_days * 86,400` |
+| Usable vs. excluded time | Untied vs. tie-touching seconds | Sum all pairs per item (`SUM(usable_seconds) + SUM(excluded_seconds) = window_days * 86,400`) |
 
 ## Statistical, payment-control, and supplier measures
 

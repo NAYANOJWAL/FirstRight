@@ -158,7 +158,7 @@ Keep `<evidence_csv>` outside public folders and Git. `src/generate_results.py` 
 
 ### Preparing or updating aggregate inputs
 
-1. **`quality_summary` source (`quality` at `A25:G452`)**: Extract 427 grouped rows using:
+1. **`quality_summary` (`quality` at `A25:G452` and `quality_pivot` at `A3`)**: Extract 427 grouped rows for table `quality`:
 
 ```sql
 SELECT
@@ -175,10 +175,22 @@ GROUP BY workflow, spend_area, created_month
 ORDER BY workflow, spend_area, created_month;
 ```
 
-2. **`supplier_review` source (`suppliers` at `A4:J2216`)**: Extract all sorted known vendors across the full 251,734-item population (`SELECT DISTINCT vendor_id FROM public.item_metrics WHERE vendor_id <> 'unknown' ORDER BY vendor_id`) and map them deterministically (`1,975` vendors -> `supplier_000001`..`supplier_001975`). Compute window-eligible supplier and peer counts (`2,212` rows, leaving unattributed spend areas blank for peer counts):
+   When rebuilding `quality_pivot` from named table `quality`, add Report Filters `created_month` and `spend_area`, Row field `workflow`, and Value fields (all Sum, formatted `#,##0` with Values across Columns): `window_n`, `strict_pass_n`, `correction_free_n`, and `affected_n`, alongside percentage formulas `=IF(OR($A7="",$B7=0),"",C7/$B7)` and `=IF(OR($A7="",$B7=0),"",D7/$B7)` in `F7:G10`.
+
+2. **`supplier_review` (`suppliers` at `A4:J2216`)**: Replace source `vendor_id` values with deterministic anonymous supplier labels before populating the workbook (`1,975` sorted distinct known vendors across all `251,734` items mapped to `supplier_000001`..`supplier_001975`). Compute window-eligible counts (`2,212` rows, leaving peer counts blank for unattributed spend areas or `'unknown'` vendors):
 
 ```sql
-WITH grp AS (
+WITH vendor_map AS (
+    SELECT
+        vendor_id,
+        'supplier_' || LPAD(ROW_NUMBER() OVER (ORDER BY vendor_id)::text, 6, '0') AS supplier_label
+    FROM (
+        SELECT DISTINCT vendor_id
+        FROM public.item_metrics
+        WHERE vendor_id <> 'unknown'
+    ) known
+),
+grp AS (
     SELECT workflow, spend_area, vendor_id,
            COUNT(*) FILTER (WHERE correction_n > 0) AS affected,
            COUNT(*) AS eligible
@@ -195,22 +207,30 @@ tot AS (
       AND vendor_id <> 'unknown'
     GROUP BY workflow, spend_area
 )
-SELECT g.workflow, g.spend_area, g.vendor_id, g.affected, g.eligible,
+SELECT g.workflow, g.spend_area,
+       COALESCE(m.supplier_label, 'unknown') AS vendor_id,
+       g.affected, g.eligible,
        CASE WHEN g.spend_area IN ('unknown', 'Spend Area Unidentified') OR g.vendor_id = 'unknown' THEN NULL
             ELSE (t.tot_aff - g.affected) END AS peer_affected,
        CASE WHEN g.spend_area IN ('unknown', 'Spend Area Unidentified') OR g.vendor_id = 'unknown' THEN NULL
             ELSE (t.tot_elig - g.eligible) END AS peer_eligible
 FROM grp g
+LEFT JOIN vendor_map m ON g.vendor_id = m.vendor_id
 LEFT JOIN tot t ON g.workflow = t.workflow AND g.spend_area = t.spend_area
-ORDER BY g.workflow, g.spend_area, g.vendor_id;
+ORDER BY g.workflow, g.spend_area, COALESCE(m.supplier_label, 'unknown');
 ```
+
+   Populate the three calculated columns in `suppliers` using:
+   - `rate`: `=IF([@eligible]=0,"",[@affected]/[@eligible])`
+   - `peer_rate`: `=IF(OR([@peer_eligible]="",[@peer_eligible]=0),"",[@peer_affected]/[@peer_eligible])`
+   - `gap_pp`: `=IF(OR([@rate]="",[@peer_rate]=""),"",100*([@rate]-[@peer_rate]))`
 
 3. **`rework_review` (`review` at `A4:X27`)**: Populate the 23 selected findings from `results/tables/management_review.csv` with amber formatting on the six small-denominator (`<= 2`) and two `mixed_direction` rows.
 4. **`action_tracker` (`actions` at `A4:E27`)**: Link `issue_id` values with `=XLOOKUP([@issue_id],review[issue_id],review[owner],"Check ID")` and `review[next_check]`, plus a Stop list dropdown (`Open,In review,Closed`) on `status`.
 
 ### Refreshing an existing workbook safely
 
-To update a working review copy without losing manually recorded statuses and investigation notes, paste or reload updated aggregate rows into `quality` (`quality_summary`), `suppliers` (`supplier_review`), and `review` (`rework_review`) only. Leave `action_tracker` `status` and `notes` columns intact, then run **Data -> Refresh All** so `quality_pivot` (which reads directly from named table `quality`) updates unfiltered totals to 183,443 | 60.56% | 86.75% | 13.25%.
+To update a working review copy without losing manually recorded statuses and investigation notes, paste or reload updated aggregate rows into `quality` (`quality_summary`), `suppliers` (`supplier_review`), and `review` (`rework_review`) only. Match and preserve manual `status` and `notes` entries in `action_tracker` by `issue_id` (rather than assuming row position never shifts), then run **Data -> Refresh All** so `quality_pivot` (bound to table `quality`) updates unfiltered totals to 183,443 | 60.56% | 86.75% | 13.25%.
 
 ## 8. Power BI dashboard status
 
