@@ -957,19 +957,21 @@ def plot_ftr_trend(ftr_comp_df, ftr_sum_df, out_path):
             ax_top.set_ylabel("Quality rate (%)", fontsize=9.5, color=CLR_TEXT, fontweight="bold")
 
         wf_row = comp_w.loc[wf]
-        wf_cov = float(sum_w.loc[wf, "clearing_coverage"]) * 100.0
+        cov_den = int(w_sum["all_item_n"].fillna(0).sum())
+        cov_num = int(w_sum["recorded_clearing_n"].fillna(0).sum())
+        wf_cov = (cov_num / cov_den * 100.0) if cov_den > 0 else np.nan
         sub_note = f" (small monthly n={int(elig_n.min())}–{int(elig_n.max())})" if wf == "C" else ""
         ax_top.set_title(
             f"Workflow {wf} (window n = {int(wf_row['window_eligible_n']):,}{sub_note})\n"
             f"Strict: {float(wf_row['common_strict_ftr_rate']) * 100:.2f}% | "
-            f"Corr-free: {float(wf_row['correction_free_rate']) * 100:.2f}% | Clearing cov: {wf_cov:.1f}%",
-            fontsize=9.3, color=CLR_TEXT, fontweight="bold", pad=8,
+            f"Corr-free: {float(wf_row['correction_free_rate']) * 100:.2f}% | 2018 clearing cov: {wf_cov:.2f}%",
+            fontsize=9.2, color=CLR_TEXT, fontweight="bold", pad=8,
         )
         if col_idx == 0:
             ax_top.legend(loc="lower left", frameon=True, facecolor="white", edgecolor=CLR_LIGHT_GREY, fontsize=8.3)
         if wf == "C":
             ax_top.annotate(
-                "Strict FTR = 0.00% in all 12 months\n(only 253 total window items)",
+                f"Strict FTR = 0.00% in all 12 months\n(only {int(wf_row['window_eligible_n']):,} total window items)",
                 xy=(6, 0.0), xytext=(5.5, 22.0), ha="center", fontsize=8.0, color=CLR_BLUE,
                 bbox=dict(boxstyle="round,pad=0.3", facecolor="white", edgecolor=CLR_LIGHT_GREY),
                 arrowprops=dict(arrowstyle="->", color=CLR_BLUE, lw=0.9),
@@ -985,7 +987,7 @@ def plot_ftr_trend(ftr_comp_df, ftr_sum_df, out_path):
             ax_bot.set_ylabel("Window items", fontsize=9.0, color=CLR_TEXT, fontweight="bold")
         dec_cov = float(w_sum.loc["2018-12-01", "clearing_coverage"]) * 100.0
         ax_bot.annotate(
-            f"Dec: n={elig_n[-1]:,}\n({dec_cov:.1f}% cleared)",
+            f"Dec: n={elig_n[-1]:,}\n({dec_cov:.2f}% cleared)",
             xy=(11, elig_n[-1]), xytext=(8.1, float(elig_n.max()) * 0.98 if wf == "C" else float(elig_n.max()) * 0.90),
             ha="center", fontsize=7.6, color=CLR_MUTED,
             arrowprops=dict(arrowstyle="->", color=CLR_MUTED, lw=0.8),
@@ -993,17 +995,27 @@ def plot_ftr_trend(ftr_comp_df, ftr_sum_df, out_path):
         if wf == "C":
             ax_bot.set_ylim(0, max(int(elig_n.max()) * 1.32, 10))
 
+    jan19 = ftr_sum_df[(ftr_sum_df["scope"] == "month") & (ftr_sum_df["created_month"] == "2019-01-01")].set_index("workflow")
+    jan19_txt = ", ".join(
+        f"{w}={int(jan19.loc[w, 'all_item_n']):,}" if w in jan19.index else f"{w}=0"
+        for w in ("A", "B", "C", "D")
+    )
+    d_n, u_n = int(sum_w.loc["D", "all_item_n"]), int(sum_w.loc["unresolved", "all_item_n"])
+    dec_a = float(sum_m[(sum_m["workflow"] == "A") & (sum_m["created_month"] == "2018-12-01")]["clearing_coverage"].iloc[0]) * 100.0
+    dec_b = float(sum_m[(sum_m["workflow"] == "B") & (sum_m["created_month"] == "2018-12-01")]["clearing_coverage"].iloc[0]) * 100.0
+
     fig.suptitle(
         "Monthly Quality Comparison on the Common Window Population (Creation Months Jan–Dec 2018)",
         fontsize=13.2, fontweight="bold", color=CLR_TEXT, y=0.97,
     )
-    fig.subplots_adjust(left=0.065, right=0.98, top=0.865, bottom=0.185)
+    fig.subplots_adjust(left=0.065, right=0.98, top=0.865, bottom=0.195)
     fig.text(
         0.065, 0.025,
-        "Scope: Common window items created in 2018 (A: 9,674; B: 173,516; C: 253). Jan 2019 items (A=2, B=62, C=315, D=3), Workflow D (14,498 consignment items), and unresolved (0) lack comparison windows.\n"
-        "Observation: Four-event correction-free rates sit consistently above strict FTR, while Dec 2018 eligible volumes drop sharply as clearing coverage falls (2.40% in A; 5.19% in B).\n"
-        "Limitation & Follow-up: Late-year decline reflects the log observation cutoff and repeated allowed events rather than non-payment. Check ERP clearing status post-cutoff before comparing months.",
-        fontsize=8.1, color=CLR_MUTED, linespacing=1.35,
+        f"Scope: 2018 common window items (A: {int(comp_w.loc['A', 'window_eligible_n']):,}; B: {int(comp_w.loc['B', 'window_eligible_n']):,}; C: {int(comp_w.loc['C', 'window_eligible_n']):,}). "
+        f"Jan 2019 ({jan19_txt}), Workflow D ({d_n:,} consignment items), and unresolved ({u_n:,}) lack eligible comparison windows.\n"
+        f"Observation: Correction-free rates exceed common strict FTR in every month; Dec 2018 clearing coverage drops to {dec_a:.2f}% (A) and {dec_b:.2f}% (B).\n"
+        "Note: Late-year clearing coverage may be affected by the observation cutoff. Missing recorded clearing does not establish non-payment. Review later clearing records before comparing monthly performance.",
+        fontsize=8.0, color=CLR_MUTED, linespacing=1.35,
     )
     _save_figure(fig, out_path)
 
@@ -1131,6 +1143,7 @@ def plot_process_map(bottleneck_df, out_path):
         for _, row in top5.iterrows():
             src, dst = row["pair"].split(" -> ", 1)
             shown_nodes.update((src, dst))
+        node_patches = {}
         for node in shown_nodes:
             x, y = wf_coords[node]
             box = FancyBboxPatch(
@@ -1138,6 +1151,7 @@ def plot_process_map(bottleneck_df, out_path):
                 facecolor="#F1F5F9", edgecolor=CLR_BLUE, linewidth=1.4, zorder=3,
             )
             ax.add_patch(box)
+            node_patches[node] = box
             ax.text(x, y, short_lbl[node], ha="center", va="center", fontsize=8.3, fontweight="bold", color=CLR_TEXT, zorder=4)
 
         for _, row in top5.iterrows():
@@ -1150,9 +1164,9 @@ def plot_process_map(bottleneck_df, out_path):
 
             if src == dst:
                 loop = FancyArrowPatch(
-                    (x1 - 1.55, y1 + 0.25), (x1 - 1.55, y1 - 0.25),
-                    connectionstyle="arc3,rad=1.55", arrowstyle="-|>,head_length=6, head_width=3.5",
-                    color=CLR_AMBER, linewidth=1.7, zorder=2,
+                    (x1 - 1.63, y1 + 0.25), (x1 - 1.65, y1 - 0.25),
+                    connectionstyle="arc3,rad=1.55", arrowstyle="-|>,head_length=6.5,head_width=3.8",
+                    color=CLR_AMBER, linewidth=1.7, zorder=4,
                 )
                 ax.add_patch(loop)
                 ax.text(1.45, 5.15, lbl, ha="center", va="center", fontsize=7.9, color=CLR_AMBER, fontweight="bold",
@@ -1163,15 +1177,12 @@ def plot_process_map(bottleneck_df, out_path):
                 rad, (lx, ly) = 0.0, (7.85, 4.15)
             else:
                 rad, (lx, ly) = edge_layout[(src, dst)]
-            dx, dy = x2 - x1, y2 - y1
-            dist = float(np.hypot(dx, dy))
-            sx, sy = x1 + dx / dist * 0.85, y1 + dy / dist * 0.58
-            ex, ey = x2 - dx / dist * 0.85, y2 - dy / dist * 0.62
             is_top1 = (src, dst) == ("Record Invoice Receipt", "Clear Invoice")
             e_clr = CLR_TEAL if is_top1 else CLR_BLUE
             arrow = FancyArrowPatch(
-                (sx, sy), (ex, ey), connectionstyle=f"arc3,rad={rad}",
-                arrowstyle="-|>,head_length=6, head_width=3.5", color=e_clr, linewidth=2.0 if is_top1 else 1.4, zorder=2,
+                (x1, y1), (x2, y2), patchA=node_patches[src], patchB=node_patches[dst],
+                shrinkA=2, shrinkB=2, connectionstyle=f"arc3,rad={rad}",
+                arrowstyle="-|>,head_length=7.0,head_width=4.0", color=e_clr, linewidth=2.0 if is_top1 else 1.5, zorder=4,
             )
             ax.add_patch(arrow)
             ax.text(
@@ -1238,7 +1249,7 @@ def plot_processing_time_distribution(proc_time_df, out_path):
         )
         _ = bp
         p90s = sub["p90_days"].astype(float).to_numpy()
-        ax.scatter(p90s, positions, marker="D", s=46, color=CLR_AMBER, zorder=5, label="P90")
+        ax.scatter(p90s, positions, marker="D", s=46, color=CLR_AMBER, zorder=5)
         _style_axis(ax, grid_axis="x")
         ax.set_xlim(-8, max_x * 1.04)
         ax.set_ylim(-0.6, len(wfs) - 0.35)
@@ -1253,8 +1264,6 @@ def plot_processing_time_distribution(proc_time_df, out_path):
                 f"Med {float(r['median_days']):.1f}d | P90 {float(r['p90_days']):.1f}d | n = {int(r['valid_n']):,}",
                 transform=ax.get_yaxis_transform(), va="center", ha="left", fontsize=8.4, color=CLR_TEXT,
             )
-        if idx == 0:
-            ax.legend(loc="lower left", frameon=True, facecolor="white", edgecolor=CLR_LIGHT_GREY, fontsize=8.5)
 
     axes[-1].set_xlabel("Elapsed calendar days (linear scale; zero-day valid durations retained; no observations clipped)", fontsize=9.5, fontweight="bold", color=CLR_TEXT)
     fig.suptitle("Milestone Duration Distributions by Applicable Workflow", fontsize=13.0, fontweight="bold", color=CLR_TEXT, y=0.97)
@@ -1273,54 +1282,67 @@ def plot_processing_time_distribution(proc_time_df, out_path):
 
 def plot_bottleneck_analysis(bottleneck_df, out_path):
     """Figure 5: Top Five Activity Pairs Ranked by Share of Workflow Usable Waiting Seconds."""
-    fig, axes = plt.subplots(3, 1, figsize=(14.5, 10.6), gridspec_kw={"hspace": 0.44})
-    fig.patch.set_facecolor("white")
-
-    for idx, wf in enumerate(ELIGIBLE_WORKFLOWS):
-        ax = axes[idx]
+    wf_panels = []
+    max_bar_pct = 0.0
+    for wf in ELIGIBLE_WORKFLOWS:
         wf_all = bottleneck_df[bottleneck_df["workflow"] == wf].copy()
         usable = wf_all[wf_all["usable_transition_n"] > 0].copy()
         top5 = usable.sort_values("waiting_rank", kind="mergesort").head(5)
-
         shares_pct = (top5["waiting_share"].astype(float) * 100.0).tolist()
         rem_pct = 100.0 - sum(shares_pct)
-        rem_cnt = len(usable) - len(top5)
-
-        y_labels = top5["pair"].tolist() + [f"All remaining {rem_cnt} usable pairs (outside top 5)"]
         plot_vals = shares_pct + [rem_pct]
+        max_bar_pct = max(max_bar_pct, max(plot_vals))
+        wf_panels.append((wf, usable, top5, plot_vals, shares_pct, rem_pct))
+
+    common_xlim = float(np.ceil(max_bar_pct * 1.55 / 5.0) * 5.0)
+    common_ticks = list(range(0, int(common_xlim) + 1, 10))
+    label_pad = max_bar_pct * 0.015
+
+    fig, axes = plt.subplots(3, 1, figsize=(14.5, 10.6), sharex=True, gridspec_kw={"hspace": 0.44})
+    fig.patch.set_facecolor("white")
+
+    rank1_summary = []
+    for idx, (wf, usable, top5, plot_vals, shares_pct, rem_pct) in enumerate(wf_panels):
+        ax = axes[idx]
+        rem_cnt = len(usable) - len(top5)
+        y_labels = top5["pair"].tolist() + [f"All remaining {rem_cnt} usable pairs (outside top 5)"]
         colors = [CLR_TEAL if i == 0 else CLR_BLUE for i in range(len(top5))] + [CLR_GREY]
 
         y = np.arange(len(plot_vals))[::-1]
         ax.barh(y, plot_vals, height=0.60, color=colors, alpha=0.90)
         _style_axis(ax, grid_axis="x")
-        ax.set_xlim(0, max(plot_vals) * 1.48)
+        ax.set_xlim(0.0, common_xlim)
+        ax.set_xticks(common_ticks)
         ax.xaxis.set_major_formatter(mticker.PercentFormatter(decimals=0))
+        ax.tick_params(axis="x", labelbottom=True)
         ax.set_yticks(y)
         ax.set_yticklabels(y_labels, fontsize=8.4, color=CLR_TEXT)
         ax.set_title(
             f"Workflow {wf} ({len(usable)} usable pairs; rank-1 pair share = {shares_pct[0]:.2f}%)",
             loc="left", fontsize=10.0, fontweight="bold", color=CLR_TEXT, pad=6,
         )
+        rank1_summary.append(f"{wf}: {shares_pct[0]:.2f}%")
 
         for y_pos, row_idx in zip(y[:-1], range(len(top5))):
             r = top5.iloc[row_idx]
             ax.text(
-                plot_vals[row_idx] + max(plot_vals) * 0.015, y_pos,
+                plot_vals[row_idx] + label_pad, y_pos,
                 f"{plot_vals[row_idx]:.2f}%  |  {int(r['contributing_item_n']):,} items  |  Med {float(r['median_gap_days']):.1f}d, P90 {float(r['p90_gap_days']):.1f}d",
                 va="center", ha="left", fontsize=8.2, color=CLR_TEXT,
             )
         ax.text(
-            rem_pct + max(plot_vals) * 0.015, y[-1],
+            rem_pct + label_pad, y[-1],
             f"{rem_pct:.2f}% remaining across {rem_cnt} omitted usable pairs",
             va="center", ha="left", fontsize=8.2, color=CLR_MUTED, style="italic",
         )
 
+    top_pair_name = wf_panels[0][2].iloc[0]["pair"]
     axes[-1].set_xlabel("Share of total workflow usable waiting seconds (%)", fontsize=9.5, fontweight="bold", color=CLR_TEXT)
     fig.suptitle("Waiting-Time Concentration by Adjacent Activity Pair (Top 5 Waiting Ranks per Workflow)", fontsize=13.0, fontweight="bold", color=CLR_TEXT, y=0.97)
     fig.subplots_adjust(left=0.33, right=0.97, top=0.90, bottom=0.11)
     fig.text(
         0.04, 0.02,
-        "Observation: Record Invoice Receipt -> Clear Invoice captures the largest waiting share in all three workflows (A: 32.81%, B: 40.48%, C: 33.53%). Denominator = total workflow usable seconds.\n"
+        f"Observation: {top_pair_name} captures the largest waiting share in all three workflows ({', '.join(rank1_summary)}). Denominator = total workflow usable seconds.\n"
         "Limitation & Follow-up: Waiting shares measure observed elapsed calendar time, which may include contractual payment terms and scheduled payment runs rather than avoidable delays. Review terms alongside long gaps.",
         fontsize=8.0, color=CLR_MUTED, linespacing=1.35,
     )
@@ -1510,21 +1532,23 @@ def plot_group_comparison(stat_df, sens_df, out_path):
 
 def plot_payment_block_comparison(pay_df, out_path):
     """Figure 8: Payment-Block Removal Median Gaps and Receipt-Order Removal Rates."""
-    fig = plt.figure(figsize=(14.8, 10.4), facecolor="white")
-    gs = fig.add_gridspec(2, 2, height_ratios=[1.25, 1.0], hspace=0.48, wspace=0.14)
-    ax_a = fig.add_subplot(gs[0, 0])
-    ax_b = fig.add_subplot(gs[0, 1])
-    ax_rec = fig.add_subplot(gs[1, :])
+    fig = plt.figure(figsize=(14.8, 10.6), facecolor="white")
+    gs_top = fig.add_gridspec(1, 2, left=0.27, right=0.96, top=0.89, bottom=0.59, wspace=0.14)
+    gs_bot = fig.add_gridspec(1, 1, left=0.27, right=0.73, top=0.46, bottom=0.165)
+    ax_a = fig.add_subplot(gs_top[0, 0])
+    ax_b = fig.add_subplot(gs_top[0, 1])
+    ax_rec = fig.add_subplot(gs_bot[0, 0])
 
     analyses = (
         ("full_window", "All eligible items"),
         ("comparable_known_areas", "Comparable known areas"),
         ("weighted_within_area", "Removal-weighted within-area gap"),
-        ("reference_500_weighted", "Reference subset (>=500 each side)"),
+        ("reference_500_weighted", "Reference subset (>=500 each side in area)"),
     )
     y_pos = np.arange(len(analyses))[::-1]
     a_keys = [k for k, _ in analyses]
 
+    b_vals = {}
     for ax_w, wf in ((ax_a, "A"), (ax_b, "B")):
         sub = pay_df[(pay_df["workflow"] == wf) & (pay_df["analysis"].isin(a_keys))].set_index("analysis").loc[a_keys]
         gaps = sub["gap_days"].astype(float).to_numpy()
@@ -1535,9 +1559,10 @@ def plot_payment_block_comparison(pay_df, out_path):
         ax_w.set_ylim(-0.6, len(analyses) - 0.35)
         ax_w.set_yticks(y_pos)
         if wf == "A":
-            ax_w.set_yticklabels([lbl for _, lbl in analyses], fontsize=8.8, fontweight="bold")
+            ax_w.set_yticklabels([lbl for _, lbl in analyses], fontsize=8.6, fontweight="bold")
         else:
             ax_w.tick_params(axis="y", labelleft=False)
+            b_vals = {k: float(sub.loc[k, "gap_days"]) for k in a_keys}
         ax_w.set_xlabel("Median / weighted gap (days)", fontsize=8.8, fontweight="bold", color=CLR_TEXT)
         ax_w.set_title(f"Section A — Workflow {wf}: Recorded Removal vs. None", loc="left", fontsize=9.8, fontweight="bold", color=CLR_TEXT, pad=7)
 
@@ -1549,9 +1574,10 @@ def plot_payment_block_comparison(pay_df, out_path):
                 va="center", ha="left", fontsize=8.0, color=CLR_TEXT,
             )
 
+    c_full = pay_df[(pay_df["workflow"] == "C") & (pay_df["analysis"] == "full_window")].iloc[0]
     fig.text(
-        0.24, 0.505,
-        "Workflow C comparison: Unavailable — 0 recorded block removals among 253 window-eligible items.",
+        0.27, 0.515,
+        f"Workflow C comparison: Unavailable — {int(c_full['removal_item_n']):,} recorded block removals among {int(c_full['scope_item_n']):,} window-eligible items.",
         fontsize=8.6, color=CLR_MUTED, style="italic", fontweight="bold",
     )
 
@@ -1568,30 +1594,32 @@ def plot_payment_block_comparison(pay_df, out_path):
 
     ax_rec.barh(y_rec, rates_pct, height=0.56, color=bar_clrs, alpha=0.90)
     _style_axis(ax_rec, grid_axis="x")
-    ax_rec.set_xlim(0.0, 126.0)
+    ax_rec.set_xlim(0.0, 100.0)
+    ax_rec.set_xticks([0, 20, 40, 60, 80, 100])
     ax_rec.xaxis.set_major_formatter(mticker.PercentFormatter(decimals=0))
     ax_rec.set_yticks(y_rec)
     ax_rec.set_yticklabels([lbl for _, lbl in rec_specs], fontsize=9.0, fontweight="bold")
-    ax_rec.set_xlabel("Share of items with recorded in-window block removal (%)", fontsize=9.0, fontweight="bold", color=CLR_TEXT)
+    ax_rec.set_xlabel("Share of items with recorded in-window block removal (%, 0–100% scale)", fontsize=9.0, fontweight="bold", color=CLR_TEXT)
     ax_rec.set_title("Section B — Workflow B Recorded Block-Removal Rate by Invoice vs. Goods-Receipt Order", loc="left", fontsize=10.0, fontweight="bold", color=CLR_TEXT, pad=7)
 
     for pos, (key, _) in zip(y_rec, rec_specs):
         r = rec_sub.loc[key]
         rate_v = float(r["removal_rate"]) * 100.0
-        note = "  [small sample]" if key == "same_timestamp" else ""
+        note = " [small sample]" if key == "same_timestamp" else ""
         ax_rec.text(
-            rate_v + 1.5, pos,
+            1.02, pos,
             f"{rate_v:.2f}%  ({int(r['removal_item_n']):,} / {int(r['scope_item_n']):,} items){note}",
-            va="center", ha="left", fontsize=8.6, color=CLR_TEXT,
+            transform=ax_rec.get_yaxis_transform(), va="center", ha="left", fontsize=8.5, color=CLR_TEXT, clip_on=False,
         )
 
-    fig.suptitle("Recorded Payment-Block Removals: Spend-Area Controlled Duration Gaps and Workflow B Receipt Timing", fontsize=13.0, fontweight="bold", color=CLR_TEXT, y=0.97)
-    fig.subplots_adjust(left=0.24, right=0.96, top=0.90, bottom=0.145)
+    inv_r = rec_sub.loc["invoice_before_goods_receipt"]
+    fig.suptitle("Recorded Payment-Block Removals: Duration Comparisons and Workflow B Receipt Order", fontsize=13.0, fontweight="bold", color=CLR_TEXT, y=0.97)
     fig.text(
         0.04, 0.02,
-        "Observation: In Workflow B, spend-area weighting lowers the removal gap from +14.3d (comparable areas) to +4.3d, and 98.19% (14,783 / 15,055) of early-invoice items record a removal.\n"
-        "Limitation & Governance: Absence of a recorded removal does not prove an item was never blocked, and elapsed gaps do not measure block duration. Inspect block reasons and matching evidence; do not remove controls.",
-        fontsize=8.0, color=CLR_MUTED, linespacing=1.35,
+        f"Observation: In Workflow B, the overall median gap ({b_vals['full_window']:+.1f}d all eligible; {b_vals['comparable_known_areas']:+.1f}d comparable areas) falls to a {b_vals['weighted_within_area']:+.1f}d weighted within-area difference "
+        f"({b_vals['reference_500_weighted']:+.1f}d for >=500/side areas), and {float(inv_r['removal_rate']) * 100:.2f}% ({int(inv_r['removal_item_n']):,} / {int(inv_r['scope_item_n']):,}) of early-invoice items record a removal.\n"
+        "Limitations: Recorded removal does not measure block duration; absence of recorded removal does not prove absence of a block; observed differences do not establish a causal effect. Inspect block reasons and matching evidence.",
+        fontsize=7.9, color=CLR_MUTED, linespacing=1.35,
     )
     _save_figure(fig, out_path)
 
