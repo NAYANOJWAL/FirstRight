@@ -30,12 +30,12 @@ All 251,734 items stay in coverage summaries (`sql/process_analysis.sql`). Stric
 
 - All items (251,734): A 15,182; B 221,010; C 1,044; D 14,498; unresolved 0.
 - Strict eligible (183,627): Items passing eight ordered rules (A 9,676; B 173,698; C 253).
-- Main-window eligible (183,443): Positive duration and no creation or last-clearing tie (A 9,674; B 173,516; C 253).
-- First-clearing eligible (183,023): Positive duration and no creation or `first_clear` tie (A 9,642; B 173,128; C 253); 183,005 items qualify under both windows, and 18 become newly eligible only under the first-clearing definition.
+- Main-window eligible (183,443): Positive duration and no boundary tie at creation or `last_clear` (A 9,674; B 173,516; C 253).
+- First-clearing eligible (183,023): Positive duration and no boundary tie at creation or `first_clear` (A 9,642; B 173,128; C 253); 183,005 items qualify under both windows, and 18 become newly eligible only under the first-clearing definition.
 
 Strict exclusions assign the first failing rule: `unresolved_workflow` (0), `consignment` (14,498), `missing_or_ambiguous_creation` (0), `creation_outside_2018` by local year (379), `no_recorded_clearing` (53,230), `missing_activity_name` (0), `incomplete_timestamps` (0), and `clearing_before_creation` (0).
 
-Although the main-window rule checks for zero-length windows as well as boundary ties, all 184 observed exclusions from the strict population were positive-length items with a `boundary_tie` (zero observed zero-length exclusions). Those items stay in strict FTR.
+Both window definitions exclude an item for a `boundary_tie` only when one of five specific activities (`Change Price`, `Change Quantity`, `Cancel Goods Receipt`, `Cancel Invoice Receipt`, or `Remove Payment Block`) shares the exact creation or relevant clearing timestamp (`last_clear` for the main window in `sql/process_analysis.sql`, or `first_clear` for the sensitivity window in `sql/performance_analysis.sql`). Other events sharing endpoint timestamps do not exclude an item. Although the main-window rule also excludes zero-length windows, all 184 observed exclusions from the strict population were positive-length items with a `boundary_tie` (zero zero-length exclusions); those items remain in strict FTR.
 
 ## Quality and rework
 
@@ -60,7 +60,8 @@ The four-event correction-free rate (`sql/rework_analysis.sql`) counts `Change P
 - Data comes from one organisation and anonymised systems.
 - Late-2018 clearing falls near the cutoff and does not prove non-payment.
 - Valid amendments, partial receipts, and B early invoices trigger signals without implying fault.
-- Longer windows allow more changes; payment terms, order size, and batch runs are unobserved.
+- Longer windows allow more revisions; contractual payment terms, batch payment runs, and purchase complexity were not controlled for.
+- Although the [BPI Challenge 2019 documentation](https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/) notes anonymised monetary values in the source event log, this project did not include them in its analysis.
 - Small groups (Workflow C: 14 affected items) yield unstable rates.
 - `Remove Payment Block` omits block length and whether unflagged items were blocked.
 - Gaps show historical associations rather than causal effects or cost savings.

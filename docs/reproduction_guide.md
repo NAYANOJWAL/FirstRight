@@ -175,7 +175,10 @@ GROUP BY workflow, spend_area, created_month
 ORDER BY workflow, spend_area, created_month;
 ```
 
-   When rebuilding `quality_pivot` from named table `quality`, add Report Filters `created_month` and `spend_area`, Row field `workflow`, and Value fields (all Sum, formatted `#,##0` with Values across Columns): `window_n`, `strict_pass_n`, `correction_free_n`, and `affected_n`, alongside percentage formulas `=IF(OR($A7="",$B7=0),"",C7/$B7)` and `=IF(OR($A7="",$B7=0),"",D7/$B7)` in `F7:G10`.
+   When rebuilding `quality_pivot` from named table `quality`, add Report Filters `created_month` and `spend_area`, Row field `workflow`, and Value fields (all Sum, formatted `#,##0` with Values across Columns): `window_n`, `strict_pass_n`, `correction_free_n`, and `affected_n`. In `F7:H10`, add the three percentage formulas alongside the pivot table:
+   - Strict FTR (`F7:F10`): `=IF(OR($A7="",$B7=0),"",C7/$B7)`
+   - Correction-free rate (`G7:G10`): `=IF(OR($A7="",$B7=0),"",D7/$B7)`
+   - Affected rate (`H7:H10`): `=IF(OR($A7="",$B7=0),"",E7/$B7)`
 
 2. **`supplier_review` (`suppliers` at `A4:J2216`)**: Replace source `vendor_id` values with deterministic anonymous supplier labels before populating the workbook (`1,975` sorted distinct known vendors across all `251,734` items mapped to `supplier_000001`..`supplier_001975`). Compute window-eligible counts (`2,212` rows, leaving peer counts blank for unattributed spend areas or `'unknown'` vendors):
 
